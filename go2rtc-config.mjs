@@ -114,7 +114,7 @@ export async function writeGo2rtcConfig(cfg, devices) {
     `  listen: ":${cfg.go2rtcWebrtcPort ?? 8555}"`,
     "ffmpeg:",
     '  eufy_h264: "-analyzeduration 0 -probesize 32768 -f h264 -i {input}"',
-    '  eufy_audio_timestamps: "-af asetpts=N/SR/TB,arealtime"',
+    '  eufy_audio_timestamps: "-af asetpts=N/SR/TB,adelay=384:all=1,arealtime,atrim=start=0.384,asetpts=N/SR/TB"',
   ];
   const yaml = lines.join("\n") + "\n" + stringify({ streams: Object.fromEntries(streams) }, { lineWidth: 0 });
   await mkdir(dirname(cfg.go2rtcConfig), { recursive: true }).catch(() => {});
