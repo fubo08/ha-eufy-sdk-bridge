@@ -5,6 +5,14 @@ import { prewarmEventsFor, PREWARM_EVENTS } from "../src/client.mjs";
 
 const base = { EUFY_EMAIL: "x@y.z", EUFY_PASSWORD: "pw" };
 
+test("audio pacing is opt-in and its reserve is bounded", () => {
+  for (const value of [undefined, "", "0", "-1", "not-a-number", "1.5"]) {
+    assert.equal(loadConfig({ ...base, BRIDGE_AUDIO_BUFFER_MS: value }).cfg.audioBufferMs, 0);
+  }
+  assert.equal(loadConfig({ ...base, BRIDGE_AUDIO_BUFFER_MS: "640" }).cfg.audioBufferMs, 640);
+  assert.equal(loadConfig({ ...base, BRIDGE_AUDIO_BUFFER_MS: "9000" }).cfg.audioBufferMs, 1000);
+});
+
 test("event pre-warm is OFF by default", () => {
   assert.equal(loadConfig(base).cfg.prewarm, false); // → client passes prewarmEvents: []
   assert.equal(loadConfig(base).cfg.localEventRefresh, true); // default on
