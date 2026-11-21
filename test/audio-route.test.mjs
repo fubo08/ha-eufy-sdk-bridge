@@ -71,7 +71,18 @@ async function setup({ live = true, views = [0], outputs = [], dir, env = {} } =
     noteStreamFailure: (sn) => void t.failures.push(sn),
     streamBackoffMs: () => 0,
     dropStreamClient: (sn) => void t.dropped.push(sn),
-    streamClientFor: async () => ({ getDevice: async () => ({ camera: () => camera }) }),
+    streamClientFor: async () => ({
+      getDevice: async () => ({
+        camera: () => camera,
+        describe: () => ({
+          sn: "CAM1",
+          model: "T8E00",
+          name: "Synthetic garden PoE Cam S4",
+          category: "eufy_security",
+          capabilities: ["camera", "video", "ptz"],
+        }),
+      }),
+    }),
   };
   const handler = createHttpHandler(ctx);
   const server = http.createServer((req, res) => void handler(req, res));
@@ -86,13 +97,16 @@ async function setup({ live = true, views = [0], outputs = [], dir, env = {} } =
 
 /** Open /audio/CAM1 and collect what arrives. */
 function pull(t, query = "") {
-  const out = { chunks: [], ended: false };
+  const out = { chunks: [], receivedAt: [], ended: false };
   out.req = http.get({ host: "127.0.0.1", port: t.port, path: `/audio/CAM1${query}` });
   out.done = new Promise((resolve) => {
     out.req.on("response", (res) => {
       out.status = res.statusCode;
       out.type = res.headers["content-type"];
-      res.on("data", (c) => out.chunks.push(c));
+      res.on("data", (c) => {
+        out.chunks.push(c);
+        out.receivedAt.push(performance.now());
+      });
       res.on("end", () => resolve(out));
       res.on("aborted", () => resolve(out));
       res.on("error", () => resolve(out));
@@ -347,3 +361,29 @@ for (const [name, opts, query] of [
     }
   });
 }
+
+test("opt-in audio reserve smooths an AAC burst through the production HTTP caller", async () => {
+  const t = await setup({ env: { BRIDGE_AUDIO_BUFFER_MS: "192" } });
+  const frame = Buffer.from("fff16040017ffc01182007", "hex"); // synthetic 16 kHz mono AAC-LC silence
+  try {
+    const p = pull(t);
+    await until(() => t.handles.length === 1, "live consumer attached");
+    const firstAt = performance.now();
+    t.handles[0].emit("audio", { codec: "aac-lc", data: frame });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    t.handles[0].emit("audio", { codec: "aac-lc", data: frame });
+    t.handles[0].emit("audio", { codec: "aac-lc", data: frame });
+    t.handles[0].emit("stop");
+    await p.done;
+    assert.equal(p.status, 200);
+    assert.equal(p.hex(), Buffer.concat([frame, frame, frame]).toString("hex"));
+    assert.ok(p.receivedAt[0] - firstAt >= 170, "the configured startup reserve is used");
+    assert.equal(p.receivedAt.length, 3, "each complete frame is emitted on its own deadline");
+    assert.ok(p.receivedAt[2] - p.receivedAt[1] >= 40, "a delivery burst is paced, not flushed");
+    assert.deepEqual(t.failures, []);
+    assert.deepEqual(t.dropped, []);
+    assert.equal(t.readableOpens, 0);
+  } finally {
+    await t.close();
+  }
+});

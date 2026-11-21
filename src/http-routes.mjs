@@ -541,7 +541,12 @@ export function createHttpHandler(ctx) {
           const cam = dev.camera?.();
           const openFeed =
             kind === "audio"
-              ? cam?.live && (async (opts) => openAdts(await cam.live(opts)))
+              ? cam?.live &&
+                (async (opts) =>
+                  openAdts(await cam.live(opts), {
+                    bufferMs: cfg.audioBufferMs,
+                    onPacingStats: (stats) => ctx.eventLog?.(`[audio-pacing] ${JSON.stringify(stats)}`),
+                  }))
               : liveFeedOpener(
                   cam,
                   battery ? { onBudget: (notice) => void onStreamBudget(sn, notice, res) } : undefined,
