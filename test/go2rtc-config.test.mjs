@@ -97,7 +97,10 @@ test("each camera's audio is read by go2rtc itself, with an Opus loopback for We
       "#async\n    - http://127.0.0.1:3000/audio/CAM1\n    - ffmpeg:CAM1#audio=opus#raw=eufy_audio_timestamps\n",
     ),
   );
-  assert.equal(parse(yaml).ffmpeg.eufy_audio_timestamps, "-af asetpts=N/SR/TB,adelay=384:all=1,arealtime,atrim=start=0.384,asetpts=N/SR/TB");
+  assert.equal(
+    parse(yaml).ffmpeg.eufy_audio_timestamps,
+    "-af asetpts=N/SR/TB,adelay=384:all=1,arealtime,atrim=start=0.384,asetpts=N/SR/TB",
+  );
   assert.ok(!yaml.includes("audio=copy"), "an ffmpeg copy of raw ADTS fails on RTSP and loses the audio track");
 });
 
