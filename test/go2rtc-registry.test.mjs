@@ -157,7 +157,7 @@ test("cached inline audio filters migrate to the same named filter before dynami
   await f.syncGo2rtcRegistry();
   const added = f.calls.find((call) => call.method === "PUT");
   assert.equal(added.sources[2], "ffmpeg:KNOWN#audio=opus#raw=eufy_audio_timestamps");
-  assert.equal((await f.saved()).ffmpeg.eufy_audio_timestamps, "-af asetpts=N/SR/TB");
+  assert.equal((await f.saved()).ffmpeg.eufy_audio_timestamps, "-af asetpts=N/SR/TB,arealtime");
 });
 
 for (const condition of ["stopped", "disabled", "recovering", "sessionLost"]) {
