@@ -73,6 +73,8 @@ export function loadConfig(env = process.env) {
     country: env.EUFY_COUNTRY || "GB",
     host: env.BRIDGE_HOST || "0.0.0.0",
     port: Number(env.BRIDGE_PORT || 3000),
+    // Opt-in ADTS reserve; video is untouched. Unset/invalid values preserve immediate delivery.
+    audioBufferMs: Math.min(1000, positiveInt(env.BRIDGE_AUDIO_BUFFER_MS) ?? 0),
     session: env.EUFY_SESSION || "./data/.eufy-session.json",
     // Distinct per-install device identity. Unset → the SDK derives one from the account email, which is
     // STABLE but IDENTICAL for every client on the account — so a second client (a second bridge, or the

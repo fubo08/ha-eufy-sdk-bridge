@@ -6,6 +6,7 @@
 // sound costs no second P2P session. Measured on a T8200: codec id 0 (aac-lc), every frame one ADTS frame
 // (16 kHz), ~15.6 frames/s — the bytes are served exactly as the station sent them.
 import { Readable } from "node:stream";
+import { createAdtsPacer } from "./adts-pacer.mjs";
 
 /** Content type of an /audio response: ADTS-framed AAC. */
 export const ADTS_CONTENT_TYPE = "audio/aac";
@@ -31,10 +32,11 @@ export const isNoLiveAudio = (e) => e?.code === NO_LIVE_AUDIO;
  *
  * Destroying the Readable stops the consumer, which releases the shared pull.
  */
-export function openAdts(handle, { quietMs = 3000, timeoutMs = 20000 } = {}) {
+export function openAdts(handle, { quietMs = 3000, timeoutMs = 20000, bufferMs = 0, onPacingStats } = {}) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let quiet;
+    let pacer;
     const stop = () => {
       try {
         handle.stop();
@@ -45,6 +47,7 @@ export function openAdts(handle, { quietMs = 3000, timeoutMs = 20000 } = {}) {
     const out = new Readable({
       read() {}, // ~3 KB/s: nothing for backpressure to save, and pausing would hold the shared source's queue
       destroy(err, cb) {
+        pacer?.stop();
         stop();
         cb(err);
       },
@@ -57,12 +60,21 @@ export function openAdts(handle, { quietMs = 3000, timeoutMs = 20000 } = {}) {
     };
     const fail = (err) => {
       if (settled) return;
+      pacer?.stop();
       settle();
       stop();
       reject(err);
     };
     const giveUp = (why) => fail(Object.assign(new Error(`no live audio: ${why}`), { code: NO_LIVE_AUDIO }));
     const overall = setTimeout(() => giveUp(`nothing arrived within ${timeoutMs} ms`), timeoutMs);
+    if (bufferMs > 0)
+      pacer = createAdtsPacer({
+        bufferMs,
+        write: (data) => out.push(data),
+        end: () => out.push(null),
+        onError: (error) => (settled ? out.destroy(error) : fail(error)),
+        onStats: onPacingStats,
+      });
     function onVideo() {
       quiet ??= setTimeout(() => giveUp(`video arrived, but no audio within ${quietMs} ms`), quietMs);
     }
@@ -73,13 +85,22 @@ export function openAdts(handle, { quietMs = 3000, timeoutMs = 20000 } = {}) {
         giveUp(`the camera sends ${frame.codec}; only ADTS-framed aac-lc is served`);
         return;
       }
-      out.push(frame.data);
+      try {
+        if (pacer) pacer.push(frame.data);
+        else out.push(frame.data);
+      } catch (error) {
+        if (settled) out.destroy(error);
+        else fail(error);
+        return;
+      }
       if (settled) return;
       settle();
       resolve(out);
     });
     // Upstream ended: EOF once the response is under way, "no audio" before it.
-    handle.on("stop", () => (settled ? out.push(null) : giveUp("the stream stopped before any audio")));
+    handle.on("stop", () =>
+      settled ? (pacer ? pacer.end() : out.push(null)) : giveUp("the stream stopped before any audio"),
+    );
     handle.on("error", (err) => {
       if (settled) out.destroy(err);
       else fail(err);
